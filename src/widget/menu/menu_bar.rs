@@ -45,6 +45,7 @@ pub(crate) struct MenuBarStateInner {
     pub(crate) popup_id: HashMap<window::Id, window::Id>,
     pub(crate) pressed: bool,
     pub(crate) bar_pressed: bool,
+    pub(crate) bar_touch: touch::Press,
     pub(crate) view_cursor: Cursor,
     pub(crate) open: bool,
     pub(crate) active_root: Vec<usize>,
@@ -82,6 +83,7 @@ impl Default for MenuBarStateInner {
             menu_states: Vec::new(),
             popup_id: HashMap::new(),
             bar_pressed: false,
+            bar_touch: touch::Press::default(),
         }
     }
 }
@@ -576,7 +578,7 @@ where
         use event::Event::{Mouse, Touch};
         use mouse::Button::Left;
         use mouse::Event::ButtonReleased;
-        use touch::Event::{FingerLifted, FingerLost};
+        use touch::Event::FingerLifted;
 
         process_root_events(
             &mut self.menu_roots,
@@ -624,6 +626,16 @@ where
             state.open
         });
 
+        // Answer a finger that was put down on the bar and lifted there, not one that
+        // started to scroll or that closed something above the bar.
+        let is_tap = my_state.inner.with_data_mut(|state| match event {
+            Touch(event) => {
+                let is_over = view_cursor.is_over(layout.bounds());
+                state.bar_touch.follow(event, is_over) == touch::Tap::Tapped
+            }
+            _ => true,
+        });
+
         match event {
             event::Event::Keyboard(iced_widget::core::keyboard::Event::KeyPressed {
                 key:
@@ -649,7 +661,7 @@ where
                 // TODO should we track that it has been pressed?
                 shell.capture_event();
             }
-            Mouse(ButtonReleased(Left)) | Touch(FingerLifted { .. } | FingerLost { .. }) => {
+            Mouse(ButtonReleased(Left)) | Touch(FingerLifted { .. }) if is_tap => {
                 let create_popup = my_state.inner.with_data_mut(|state| {
                     let mut create_popup = false;
                     if state.menu_states.is_empty() && view_cursor.is_over(layout.bounds()) {

@@ -3,6 +3,7 @@
 
 use super::{Builder, ButtonClass};
 use crate::Element;
+use crate::config::TOUCH_TARGET;
 use crate::widget::icon::Handle;
 use crate::widget::tooltip;
 use apply::Apply;
@@ -134,8 +135,22 @@ impl<Message> Button<'_, Message> {
 }
 
 impl<'a, Message: Clone + 'static> From<Button<'a, Message>> for Element<'a, Message> {
-    fn from(builder: Button<'a, Message>) -> Element<'a, Message> {
+    fn from(mut builder: Button<'a, Message>) -> Element<'a, Message> {
         let mut content = Vec::with_capacity(2);
+
+        // The icon keeps its size, the area around it grows until a finger can hit it.
+        if crate::config::tablet_mode() {
+            let icon = f32::from(builder.icon_size);
+            let grow = |padding: f32| ((TOUCH_TARGET - icon - padding) / 2.0).max(0.0);
+            let y = grow(builder.padding.y());
+            builder.padding.top += y;
+            builder.padding.bottom += y;
+            if builder.label.is_empty() {
+                let x = grow(builder.padding.x());
+                builder.padding.left += x;
+                builder.padding.right += x;
+            }
+        }
 
         content.push(
             crate::widget::icon(builder.variant.handle.clone())

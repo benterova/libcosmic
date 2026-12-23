@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{Builder, ButtonClass};
+use crate::config::{TOUCH_TARGET, touch_size};
 use crate::widget::{icon, row, tooltip};
 use crate::{Apply, Element};
 use iced_core::font::Weight;
@@ -73,7 +74,7 @@ impl<Message> Button<'_, Message> {
             tooltip: Cow::Borrowed(""),
             on_press: None,
             width: Length::Shrink,
-            height: Length::Fixed(theme.space_l().into()),
+            height: Length::Fixed(touch_size(theme.space_l().into(), TOUCH_TARGET)),
             padding: Padding::from([0, theme.space_s()]),
             spacing: theme.space_xxxs(),
             icon_size: 16,

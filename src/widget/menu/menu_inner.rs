@@ -619,6 +619,22 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
             Cow::Borrowed(_) => panic!(),
             Cow::Owned(o) => o.as_mut_slice(),
         };
+        // A mouse has hovered the entry it presses. A finger has not: find its entry first.
+        let mut touched_root = None;
+        if matches!(event, Touch(FingerPressed { .. })) && view_cursor.is_over(viewport) {
+            touched_root = process_overlay_events(
+                self,
+                renderer,
+                viewport_size,
+                overlay_offset,
+                view_cursor,
+                overlay_cursor,
+                self.cross_offset as f32,
+                shell,
+            );
+            shell.request_redraw();
+        }
+
         process_menu_events(
             self,
             event,
@@ -668,6 +684,10 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
                     data.pressed = true;
                     data.view_cursor = view_cursor;
                 });
+
+                if touched_root.is_some() {
+                    return touched_root;
+                }
             }
 
             Mouse(CursorMoved { position }) | Touch(FingerMoved { position, .. }) => {
@@ -709,7 +729,7 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
                             .position()
                             .unwrap_or_default()
                             .distance(view_cursor.position().unwrap_or_default())
-                            < 2.0
+                            < if matches!(event, Touch(_)) { 12.0 } else { 2.0 }
                     {
                         let is_inside = state.menu_states[..=if self.is_overlay {
                             state.active_root.len().saturating_sub(1)

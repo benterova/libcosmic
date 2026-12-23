@@ -6,6 +6,7 @@
 use crate::cosmic_theme::Density;
 use cosmic_config::cosmic_config_derive::CosmicConfigEntry;
 use cosmic_config::{Config, CosmicConfigEntry};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, RwLock};
 
 /// ID for the `CosmicTk` config.
@@ -54,6 +55,54 @@ pub fn show_maximize() -> bool {
 #[allow(clippy::missing_panics_doc)]
 pub fn header_size() -> Density {
     COSMIC_TK.read().unwrap().header_size
+}
+
+static TABLET_MODE: LazyLock<AtomicBool> = LazyLock::new(|| {
+    AtomicBool::new(
+        TabletMode::config()
+            .and_then(|config| cosmic_config::ConfigGet::get(&config, "tablet_mode"))
+            .unwrap_or_default(),
+    )
+});
+
+/// The smallest side of something a finger has to hit, in logical pixels.
+pub const TOUCH_TARGET: f32 = 44.0;
+
+/// Whether the compositor is in tablet mode: windows fill the screen, and fingers are
+/// the usual input. It can change at any time, and the view is drawn again when it does.
+#[must_use]
+pub fn tablet_mode() -> bool {
+    TABLET_MODE.load(Ordering::Relaxed)
+}
+
+/// Returns `touch` in tablet mode if it is larger, else `size`.
+#[must_use]
+pub fn touch_size<T: PartialOrd>(size: T, touch: T) -> T {
+    if tablet_mode() && touch > size {
+        touch
+    } else {
+        size
+    }
+}
+
+pub(crate) fn set_tablet_mode(enabled: bool) {
+    TABLET_MODE.store(enabled, Ordering::Relaxed);
+}
+
+/// ID for the compositor config, which has the switch for tablet mode.
+pub(crate) const COMPOSITOR_ID: &str = "com.system76.CosmicComp";
+
+/// The part of the compositor config that applications follow.
+#[derive(Clone, CosmicConfigEntry, Debug, Default, Eq, PartialEq)]
+#[version = 1]
+pub struct TabletMode {
+    pub tablet_mode: bool,
+}
+
+impl TabletMode {
+    fn config() -> Result<Config, cosmic_config::Error> {
+        Config::new(COMPOSITOR_ID, Self::VERSION)
+    }
 }
 
 /// Interface density.

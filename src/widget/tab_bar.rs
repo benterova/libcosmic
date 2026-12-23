@@ -8,6 +8,7 @@
 use super::segmented_button::{
     self, HorizontalSegmentedButton, Model, SegmentedButton, Selectable, VerticalSegmentedButton,
 };
+use crate::config::touch_size;
 
 /// A collection of tabs for developing a tabbed interface.
 ///
@@ -24,9 +25,9 @@ where
     let space_xs = crate::theme::spacing().space_xs;
 
     segmented_button::horizontal(model)
-        .minimum_button_width(76)
+        .minimum_button_width(touch_size(76, 120))
         .maximum_button_width(250)
-        .button_height(44)
+        .button_height(touch_size(44, 48))
         .button_padding([space_s, space_xs, space_s, space_xs])
         .style(crate::theme::SegmentedButton::TabBar)
 }
@@ -46,9 +47,9 @@ where
     let space_xs = crate::theme::spacing().space_xs;
 
     SegmentedButton::new(model)
-        .minimum_button_width(76)
+        .minimum_button_width(touch_size(76, 120))
         .maximum_button_width(250)
-        .button_height(44)
+        .button_height(touch_size(44, 48))
         .button_padding([space_s, space_xs, space_s, space_xs])
         .style(crate::theme::SegmentedButton::TabBar)
 }

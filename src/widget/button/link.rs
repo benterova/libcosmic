@@ -5,6 +5,7 @@
 
 use super::{Builder, ButtonClass};
 use crate::Element;
+use crate::config::touch_size;
 use crate::prelude::*;
 use crate::widget::icon::{self, Handle};
 use crate::widget::{button, row, tooltip};
@@ -43,7 +44,7 @@ impl<'a, Message> Button<'a, Message> {
             on_press: None,
             width: Length::Shrink,
             height: Length::Shrink,
-            padding: Padding::from(4),
+            padding: Padding::from([touch_size(4, 12), 4]),
             spacing: 0,
             icon_size: 16,
             line_height: 20,

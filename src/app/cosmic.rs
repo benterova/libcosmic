@@ -646,6 +646,11 @@ where
 
                     crate::Action::Cosmic(Action::ToolkitConfig(update.config))
                 }),
+            // Errors are left out: the key does not exist where there is no tablet mode.
+            self.app
+                .core()
+                .watch_config::<crate::config::TabletMode>(crate::config::COMPOSITOR_ID)
+                .map(|update| crate::Action::Cosmic(Action::TabletMode(update.config.tablet_mode))),
             self.app
                 .core()
                 .watch_config::<cosmic_theme::Theme>(
@@ -1365,6 +1370,10 @@ impl<T: Application> Cosmic<T> {
 
             Action::ToolkitConfig(config) => {
                 *crate::config::COSMIC_TK.write().unwrap() = config;
+            }
+
+            Action::TabletMode(enabled) => {
+                crate::config::set_tablet_mode(enabled);
             }
 
             Action::Focus(f) => {

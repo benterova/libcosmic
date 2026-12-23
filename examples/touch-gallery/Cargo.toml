@@ -1,0 +1,13 @@
+[package]
+name = "touch-gallery"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+jiff = "1.0"
+
+[dependencies.libcosmic]
+path = "../../"
+default-features = false
+features = ["winit", "tokio", "wayland", "multi-window", "surface-message", "dbus-config"]

@@ -8,6 +8,7 @@
 use super::segmented_button::{
     self, HorizontalSegmentedButton, Model, Selectable, VerticalSegmentedButton,
 };
+use crate::config::touch_size;
 
 /// A selection of multiple choices appearing as a conjoined button.
 ///
@@ -26,7 +27,7 @@ where
     segmented_button::horizontal(model)
         .button_alignment(iced::Alignment::Center)
         .dividers(true)
-        .button_height(32)
+        .button_height(touch_size(32, 44))
         .button_padding([space_s, 0, space_s, 0])
         .button_spacing(space_xxs)
         .style(crate::theme::SegmentedButton::Control)
@@ -50,7 +51,7 @@ where
     segmented_button::vertical(model)
         .button_alignment(iced::Alignment::Center)
         .dividers(true)
-        .button_height(32)
+        .button_height(touch_size(32, 44))
         .button_padding([space_s, 0, space_s, 0])
         .button_spacing(space_xxs)
         .style(crate::theme::SegmentedButton::Control)

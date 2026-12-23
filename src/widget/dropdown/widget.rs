@@ -91,7 +91,11 @@ where
             placeholder: None,
             width: Length::Shrink,
             gap: Self::DEFAULT_GAP,
-            padding: Self::DEFAULT_PADDING,
+            padding: if crate::config::tablet_mode() {
+                Padding::new(13.0).horizontal(12.0)
+            } else {
+                Self::DEFAULT_PADDING
+            },
             text_size: None,
             text_line_height: text::LineHeight::Relative(1.2),
             font: None,
@@ -404,6 +408,8 @@ pub struct State {
     menu: menu::State,
     keyboard_modifiers: keyboard::Modifiers,
     is_open: Arc<AtomicBool>,
+    /// A finger is down on the closed dropdown.
+    is_touched: bool,
     close_operation: bool,
     open_operation: bool,
     hovered_option: Arc<Mutex<Option<usize>>>,
@@ -423,6 +429,7 @@ impl State {
             menu: menu::State::default(),
             keyboard_modifiers: keyboard::Modifiers::default(),
             is_open: Arc::new(AtomicBool::new(false)),
+            is_touched: false,
             hovered_option: Arc::new(Mutex::new(None)),
             selections: Vec::new(),
             hashes: Vec::new(),
@@ -679,6 +686,30 @@ pub fn update<
     }
 
     match event {
+        // The compositor dismissed the menu: nothing else tells this state about it.
+        #[cfg(wayland_platform)]
+        Event::PlatformSpecific(iced::event::PlatformSpecific::Wayland(
+            iced::event::wayland::Event::Popup(iced::event::wayland::PopupEvent::Done, _, popup),
+        )) if *popup == state.popup_id => {
+            state.is_open.store(false, Ordering::Relaxed);
+            shell.request_redraw();
+        }
+        // A finger opens the menu when it is lifted: it may be about to scroll.
+        Event::Touch(touch::Event::FingerPressed { .. })
+            if !state.is_open.load(Ordering::Relaxed) =>
+        {
+            state.is_touched = cursor.is_over(layout.bounds());
+            if state.is_touched {
+                shell.capture_event();
+            }
+        }
+        Event::Touch(touch::Event::FingerLost { .. }) => state.is_touched = false,
+        Event::Touch(touch::Event::FingerLifted { .. }) => {
+            if std::mem::take(&mut state.is_touched) && cursor.is_over(layout.bounds()) {
+                open(shell, state, on_selected);
+                shell.capture_event();
+            }
+        }
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
         | Event::Touch(touch::Event::FingerPressed { .. }) => {
             let is_open = state.is_open.load(Ordering::Relaxed);

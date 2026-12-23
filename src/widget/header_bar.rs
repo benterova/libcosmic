@@ -1,6 +1,7 @@
 // Copyright 2022 System76 <info@system76.com>
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::config::{TOUCH_TARGET, tablet_mode, touch_size};
 use crate::cosmic_theme::{Density, Spacing};
 use crate::{Element, theme, widget};
 use apply::Apply;
@@ -379,6 +380,8 @@ impl<'a, Message: Clone + 'static> HeaderBar<'a, Message> {
 
         let padding = if is_ssd {
             [2, 8, 2, 8]
+        } else if tablet_mode() {
+            [6, 8, 6, 8]
         } else {
             match (
                 self.density.unwrap_or_else(crate::config::header_size),
@@ -424,7 +427,9 @@ impl<'a, Message: Clone + 'static> HeaderBar<'a, Message> {
                 sharp_corners: self.sharp_corners,
                 transparent: !is_ssd,
             })
-            .height(Length::Fixed(32.0 + padding[0] as f32 + padding[2] as f32))
+            .height(Length::Fixed(
+                touch_size(32.0, TOUCH_TARGET) + padding[0] as f32 + padding[2] as f32,
+            ))
             .padding(padding)
             .apply(widget::mouse_area);
 

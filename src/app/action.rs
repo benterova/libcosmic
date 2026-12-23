@@ -58,6 +58,8 @@ pub enum Action {
     ToggleNavBarCondensed,
     /// Toolkit configuration update
     ToolkitConfig(CosmicTk),
+    /// The compositor switched tablet mode on or off
+    TabletMode(bool),
     /// Window focus lost
     Unfocus(iced::window::Id),
     /// Windowing system initialized

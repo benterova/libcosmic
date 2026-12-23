@@ -162,6 +162,7 @@ impl<'a, Message> Widget<Message, crate::Theme, crate::Renderer> for Toggler<'a,
     fn state(&self) -> tree::State {
         tree::State::new(State {
             prev_toggled: self.is_toggled,
+            press: touch::Press::default(),
             ..State::default()
         })
     }
@@ -248,8 +249,22 @@ impl<'a, Message> Widget<Message, crate::Theme, crate::Renderer> for Toggler<'a,
         }
 
         match event {
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-            | Event::Touch(touch::Event::FingerLifted { .. }) => {
+            Event::Touch(event) => {
+                let is_over = !shell.is_event_captured()
+                    && cursor_position.is_over(touch::Press::reach(layout.bounds()));
+
+                match state.press.follow(event, is_over) {
+                    touch::Tap::None => {}
+                    touch::Tap::Pressed => shell.capture_event(),
+                    touch::Tap::Tapped => {
+                        shell.publish((on_toggle)(!self.is_toggled));
+                        state.anim.changed(self.duration);
+                        state.prev_toggled = !self.is_toggled;
+                        shell.capture_event();
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let mouse_over = cursor_position.is_over(layout.bounds());
 
                 if mouse_over {
@@ -457,4 +472,5 @@ pub struct State {
     anim: anim::State,
     prev_toggled: bool,
     hovered: bool,
+    press: touch::Press,
 }

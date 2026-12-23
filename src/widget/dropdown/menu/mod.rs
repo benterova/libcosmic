@@ -515,7 +515,8 @@ where
                     }
                 }
             }
-            Event::Mouse(mouse::Event::CursorLeft) => {
+            Event::Mouse(mouse::Event::CursorLeft)
+            | Event::Touch(touch::Event::FingerLost { .. }) => {
                 let mut hovered_guard = self.hovered_option.lock().unwrap();
 
                 if hovered_guard.is_some() {
@@ -535,14 +536,21 @@ where
                     let mut hovered_guard = self.hovered_option.lock().unwrap();
 
                     *hovered_guard = Some((cursor_position.y / option_height) as usize);
-
-                    if let Some(index) = *hovered_guard {
-                        shell.publish((self.on_selected)(index));
-                        if let Some(close_on_selected) = self.close_on_selected.as_ref() {
-                            shell.publish(close_on_selected.clone());
-                        }
-                        shell.capture_event();
+                    shell.capture_event();
+                    shell.request_redraw();
+                }
+            }
+            // The option is chosen when the finger is lifted: it may scroll the options.
+            Event::Touch(touch::Event::FingerLifted { .. }) => {
+                let hovered_guard = self.hovered_option.lock().unwrap();
+                if cursor.is_over(layout.bounds())
+                    && let Some(index) = *hovered_guard
+                {
+                    shell.publish((self.on_selected)(index));
+                    if let Some(close_on_selected) = self.close_on_selected.as_ref() {
+                        shell.publish(close_on_selected.clone());
                     }
+                    shell.capture_event();
                 }
             }
             _ => {}

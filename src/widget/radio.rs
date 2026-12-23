@@ -1,8 +1,9 @@
 //! Create choices using radio buttons.
+use crate::config::touch_size;
 use crate::{Theme, theme};
 use iced::border;
 use iced_core::event::Event;
-use iced_core::widget::tree::Tree;
+use iced_core::widget::tree::{self, Tree};
 use iced_core::{
     Border, Clipboard, Element, Layout, Length, Pixels, Rectangle, Shell, Size, Vector, Widget,
     layout, mouse, overlay, renderer, touch,
@@ -121,7 +122,7 @@ where
             on_click: f(value),
             label: Some(label.into()),
             width: Length::Shrink,
-            size: Self::DEFAULT_SIZE,
+            size: touch_size(Self::DEFAULT_SIZE, 24.0),
             spacing: theme::spacing().space_xs as f32,
         }
     }
@@ -140,7 +141,7 @@ where
             on_click: f(value),
             label: None,
             width: Length::Shrink,
-            size: Self::DEFAULT_SIZE,
+            size: touch_size(Self::DEFAULT_SIZE, 24.0),
             spacing: theme::spacing().space_xs as f32,
         }
     }
@@ -172,6 +173,14 @@ where
     Message: Clone,
     Renderer: iced_core::Renderer,
 {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<touch::Press>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(touch::Press::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         if let Some(label) = &self.label {
             vec![Tree::new(label)]
@@ -257,8 +266,20 @@ where
 
         if !shell.is_event_captured() {
             match event {
+                Event::Touch(event) => {
+                    let press = tree.state.downcast_mut::<touch::Press>();
+                    let is_over = cursor.is_over(touch::Press::reach(layout.bounds()));
+
+                    match press.follow(event, is_over) {
+                        touch::Tap::None => {}
+                        touch::Tap::Pressed => shell.capture_event(),
+                        touch::Tap::Tapped => {
+                            shell.publish(self.on_click.clone());
+                            shell.capture_event();
+                        }
+                    }
+                }
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-                | Event::Touch(touch::Event::FingerLifted { .. })
                     if cursor.is_over(layout.bounds()) =>
                 {
                     shell.publish(self.on_click.clone());

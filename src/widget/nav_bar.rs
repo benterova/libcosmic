@@ -5,6 +5,7 @@
 //!
 //! For details on the model, see the [`segmented_button`] module for more details.
 
+use crate::config::touch_size;
 use apply::Apply;
 use iced::clipboard::dnd::DndAction;
 use iced::clipboard::mime::AllowedMimeTypes;
@@ -172,7 +173,7 @@ impl<'a, Message: Clone + 'static> From<NavBar<'a, Message>>
         let space_xxs = theme.cosmic().space_xxs();
 
         this.segmented_button
-            .button_height(32)
+            .button_height(touch_size(32, 48))
             .button_padding([space_s, space_xxs, space_s, space_xxs])
             .button_spacing(space_xxs)
             .spacing(space_xxs)

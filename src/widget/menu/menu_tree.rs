@@ -2,6 +2,7 @@
 
 //! A tree structure for constructing a hierarchical menu
 
+use crate::config::touch_size;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -149,7 +150,7 @@ where
             .height(Length::Fill)
             .width(Length::Fill),
     )
-    .height(Length::Fixed(36.0))
+    .height(Length::Fixed(touch_size(36.0, 48.0)))
     .padding([4, 16])
     .width(Length::Fill)
     .class(theme::Button::MenuItem)
@@ -275,7 +276,7 @@ where
     Message: std::clone::Clone + 'a,
 {
     widget::button::custom(widget::text(label))
-        .padding([4, 12])
+        .padding([touch_size(4, 12), touch_size(12, 14)])
         .class(theme::Button::MenuRoot)
 }
 

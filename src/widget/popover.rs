@@ -275,6 +275,7 @@ where
                 position: self.position,
                 pos: Point::new(translation.x, translation.y),
                 modal: self.modal,
+                on_close: self.on_close.clone(),
             })))
         } else {
             self.content.as_widget_mut().overlay(
@@ -333,6 +334,7 @@ pub struct Overlay<'a, 'b, Message, Renderer> {
     position: Position,
     pos: Point,
     modal: bool,
+    on_close: Option<Message>,
 }
 
 impl<Message, Renderer> overlay::Overlay<Message, crate::Theme, Renderer>
@@ -406,6 +408,17 @@ where
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
+        // A finger beside the popup only closes it, and does not reach what is behind.
+        if !self.modal
+            && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }))
+            && !cursor_position.is_over(layout.bounds())
+            && let Some(on_close) = &self.on_close
+        {
+            shell.publish(on_close.clone());
+            shell.capture_event();
+            return;
+        }
+
         if self.modal
             && matches!(event, Event::Mouse(_) | Event::Touch(_))
             && !cursor_position.is_over(layout.bounds())

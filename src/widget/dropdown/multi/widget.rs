@@ -220,6 +220,8 @@ pub struct State<Item: Clone + PartialEq + 'static> {
     menu: menu::State,
     keyboard_modifiers: keyboard::Modifiers,
     is_open: bool,
+    /// A finger is down on the closed dropdown.
+    is_touched: bool,
     hovered_option: Option<Item>,
     selections: Vec<(Item, crate::Plain)>,
     descriptions: Vec<crate::Plain>,
@@ -236,6 +238,7 @@ impl<Item: Clone + PartialEq + 'static> State<Item> {
             menu: menu::State::default(),
             keyboard_modifiers: keyboard::Modifiers::default(),
             is_open: false,
+            is_touched: false,
             hovered_option: None,
             selections: Vec::new(),
             descriptions: Vec::new(),
@@ -314,8 +317,32 @@ pub fn update<'a, S: AsRef<str>, Message, Item: Clone + PartialEq + 'static + 'a
     state: impl FnOnce() -> &'a mut State<Item>,
 ) {
     match event {
-        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        | Event::Touch(touch::Event::FingerPressed { .. }) => {
+        // A finger opens the menu when it is lifted: it may be about to scroll.
+        Event::Touch(event) => {
+            let state = state();
+
+            match event {
+                touch::Event::FingerPressed { .. } => {
+                    if state.is_open {
+                        state.is_open = false;
+                        shell.capture_event();
+                    } else if cursor.is_over(layout.bounds()) {
+                        state.is_touched = true;
+                        shell.capture_event();
+                    }
+                }
+                touch::Event::FingerLifted { .. } => {
+                    if std::mem::take(&mut state.is_touched) && cursor.is_over(layout.bounds()) {
+                        state.is_open = true;
+                        state.hovered_option = selections.selected.clone();
+                        shell.capture_event();
+                    }
+                }
+                touch::Event::FingerLost { .. } => state.is_touched = false,
+                touch::Event::FingerMoved { .. } => {}
+            }
+        }
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
             let state = state();
 
             if state.is_open {

@@ -342,7 +342,9 @@ where
         let bounds = layout.bounds();
 
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+            // The option is chosen when the finger is lifted: it may scroll the options.
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerLifted { .. }) => {
                 if cursor.is_over(bounds)
                     && let Some(item) = self.hovered_option.as_ref()
                 {
@@ -350,8 +352,12 @@ where
                     shell.capture_event();
                 }
             }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. })
+            | Event::Touch(touch::Event::FingerPressed { .. }) => {
                 if let Some(cursor_position) = cursor.position_in(bounds) {
+                    if matches!(event, Event::Touch(_)) {
+                        shell.capture_event();
+                    }
                     let text_size = self
                         .text_size
                         .unwrap_or_else(|| text::Renderer::default_size(renderer).0);
@@ -399,57 +405,11 @@ where
                     shell.request_redraw();
                 }
             }
-            Event::Mouse(mouse::Event::CursorLeft) => {
+            Event::Mouse(mouse::Event::CursorLeft)
+            | Event::Touch(touch::Event::FingerLost { .. }) => {
                 if self.hovered_option.is_some() {
                     *self.hovered_option = None;
                     shell.request_redraw();
-                }
-            }
-            Event::Touch(touch::Event::FingerPressed { .. }) => {
-                if let Some(cursor_position) = cursor.position_in(bounds) {
-                    let text_size = self
-                        .text_size
-                        .unwrap_or_else(|| text::Renderer::default_size(renderer).0);
-
-                    let text_line_height =
-                        f32::from(self.text_line_height.to_absolute(Pixels(text_size)));
-
-                    let heights = self
-                        .options
-                        .element_heights(self.padding.y(), text_line_height);
-
-                    let mut current_offset = 0.0;
-
-                    let previous_hover_option = self.hovered_option.take();
-
-                    for (element, elem_height) in self.options.elements().zip(heights) {
-                        let bounds = Rectangle {
-                            x: 0.0,
-                            y: 0.0 + current_offset,
-                            width: bounds.width,
-                            height: elem_height,
-                        };
-
-                        if bounds.contains(cursor_position) {
-                            *self.hovered_option = if let OptionElement::Option((_, item)) = element
-                            {
-                                if previous_hover_option.as_ref() == Some(item) {
-                                    previous_hover_option
-                                } else {
-                                    Some(item.clone())
-                                }
-                            } else {
-                                None
-                            };
-
-                            if let Some(item) = self.hovered_option {
-                                shell.publish((self.on_selected)(item.clone()));
-                            }
-
-                            break;
-                        }
-                        current_offset += elem_height;
-                    }
                 }
             }
             _ => {}
