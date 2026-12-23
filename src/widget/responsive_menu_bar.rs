@@ -91,10 +91,13 @@ impl ResponsiveMenuBar {
         let menu_bar_size = core.menu_bars.get(&id);
 
         #[allow(clippy::if_not_else)]
-        if !menu_bar_size.is_some_and(|(limits, size)| {
-            let max_size = limits.max();
-            max_size.width < size.width
-        }) {
+        // On a tablet, one button leaves room for what is used often
+        if !crate::config::tablet_mode()
+            && !menu_bar_size.is_some_and(|(limits, size)| {
+                let max_size = limits.max();
+                max_size.width < size.width
+            })
+        {
             responsive_container::responsive_container(
                 id_container(
                     menu::bar(
@@ -122,7 +125,7 @@ impl ResponsiveMenuBar {
             )
             .apply(Element::from)
         } else {
-            responsive_container::responsive_container(
+            let container = responsive_container::responsive_container(
                 id_container(
                     menu::bar(vec![menu::Tree::<_>::with_children(
                         Element::from(
@@ -154,9 +157,13 @@ impl ResponsiveMenuBar {
                 ),
                 id,
                 action_message,
-            )
-            .size(menu_bar_size.unwrap().1)
-            .apply(Element::from)
+            );
+
+            // The size of the whole menu bar, to find out when it fits again
+            match menu_bar_size {
+                Some((_, size)) => container.size(*size).into(),
+                None => container.into(),
+            }
         }
     }
 }
