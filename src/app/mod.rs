@@ -805,7 +805,11 @@ impl<App: Application> ApplicationExt for App {
                         header = header.start(toggle);
                     }
 
-                    if core.window.show_close {
+                    // With both other buttons switched off, windows are managed with gestures, as on a tablet. A
+                    // close button would only be in the way.
+                    if core.window.show_close
+                        && (crate::config::show_maximize() || crate::config::show_minimize())
+                    {
                         header = header.on_close(crate::Action::Cosmic(Action::Close));
                     }
 

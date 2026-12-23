@@ -865,13 +865,6 @@ impl<T: Application> Cosmic<T> {
                         capabilities.contains(WindowManagerCapabilities::MINIMIZE);
                     self.app.core_mut().window.show_window_menu =
                         capabilities.contains(WindowManagerCapabilities::WINDOW_MENU);
-                    // A compositor that offers none of these manages windows with gestures, so a close
-                    // button would only be in the way.
-                    self.app.core_mut().window.show_close = capabilities.intersects(
-                        WindowManagerCapabilities::MAXIMIZE
-                            | WindowManagerCapabilities::MINIMIZE
-                            | WindowManagerCapabilities::WINDOW_MENU,
-                    );
                 }
             }
 
