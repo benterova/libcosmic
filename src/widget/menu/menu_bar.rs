@@ -637,13 +637,7 @@ where
         });
 
         match event {
-            event::Event::Keyboard(iced_widget::core::keyboard::Event::KeyPressed {
-                key:
-                    iced_widget::core::keyboard::Key::Named(
-                        iced_widget::core::keyboard::key::Named::Escape,
-                    ),
-                ..
-            }) if open => {
+            event if open && crate::keyboard_nav::is_dismiss(event) => {
                 my_state.inner.with_data_mut(|state| {
                     let handler = self.on_surface_action.as_ref();
                     close_innermost(state, &mut |id| {

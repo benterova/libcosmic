@@ -481,17 +481,19 @@ impl<Message: 'static + Clone> Widget<Message, crate::Theme, crate::Renderer>
             state.open
         });
         let mut was_open = false;
-        if matches!(event,
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                ..
-            })
-            | Event::Mouse(mouse::Event::ButtonPressed(
-                mouse::Button::Right | mouse::Button::Left,
-            ))
-            | Event::Touch(touch::Event::FingerPressed { .. })
-                if open )
+        if open
+            && (crate::keyboard_nav::is_dismiss(event)
+                || matches!(
+                    event,
+                    Event::Mouse(mouse::Event::ButtonPressed(
+                        mouse::Button::Right | mouse::Button::Left,
+                    )) | Event::Touch(touch::Event::FingerPressed { .. })
+                ))
         {
+            // The app must not go back as well
+            if crate::keyboard_nav::is_back(event) {
+                shell.capture_event();
+            }
             state.menu_bar_state.inner.with_data_mut(|state| {
                 was_open = true;
                 state.menu_states.clear();

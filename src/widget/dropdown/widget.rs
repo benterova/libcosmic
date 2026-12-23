@@ -746,10 +746,7 @@ pub fn update<
         Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
             state.keyboard_modifiers = *modifiers;
         }
-        Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(keyboard::key::Named::Escape),
-            ..
-        }) => {
+        event if crate::keyboard_nav::is_dismiss(event) => {
             let is_open = state.is_open.load(Ordering::Relaxed);
             if is_open {
                 state.is_open.store(false, Ordering::Relaxed);

@@ -646,11 +646,8 @@ pub(crate) fn dismiss_popup_on_event(
         event,
         event::Event::Mouse(mouse::Event::ButtonPressed(
             mouse::Button::Left | mouse::Button::Middle
-        )) | event::Event::Keyboard(iced_core::keyboard::Event::KeyPressed {
-            key: iced_core::keyboard::Key::Named(iced_core::keyboard::key::Named::Escape),
-            ..
-        }) | event::Event::Touch(iced_core::touch::Event::FingerPressed { .. })
-    );
+        )) | event::Event::Touch(iced_core::touch::Event::FingerPressed { .. })
+    ) || crate::keyboard_nav::is_dismiss(event);
     if !is_dismiss {
         return;
     }
@@ -774,13 +771,7 @@ impl<Message: Clone + 'static> iced_core::widget::Widget<Message, crate::Theme, 
         // Escape dismisses the popup. Under the grab, keyboard input is
         // delivered to the popup surface, so handle it here.
         #[cfg(wayland_platform)]
-        if matches!(
-            event,
-            event::Event::Keyboard(iced_core::keyboard::Event::KeyPressed {
-                key: iced_core::keyboard::Key::Named(iced_core::keyboard::key::Named::Escape),
-                ..
-            })
-        ) {
+        if crate::keyboard_nav::is_dismiss(event) {
             let popup_id = self.menu.window_id;
             self.menu.tree.inner.with_data_mut(|state| {
                 state.popup_id.retain(|_, v| *v != popup_id);

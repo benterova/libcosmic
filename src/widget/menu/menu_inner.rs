@@ -657,13 +657,7 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
         );
 
         match event {
-            event::Event::Keyboard(iced_widget::core::keyboard::Event::KeyPressed {
-                key:
-                    iced_widget::core::keyboard::Key::Named(
-                        iced_widget::core::keyboard::key::Named::Escape,
-                    ),
-                ..
-            }) if !self.is_overlay => {
+            event if !self.is_overlay && crate::keyboard_nav::is_dismiss(event) => {
                 self.tree
                     .inner
                     .with_data_mut(|state| self.close(state, shell));
