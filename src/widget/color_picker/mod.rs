@@ -22,7 +22,7 @@ use iced_core::renderer::Quad;
 use iced_core::widget::{Tree, tree};
 use iced_core::{
     Background, Border, Clipboard, Color, Layout, Length, Radians, Rectangle, Renderer, Shadow,
-    Shell, Size, Vector, Widget, layout, mouse, renderer,
+    Shell, Size, Vector, Widget, layout, mouse, renderer, touch,
 };
 
 use iced_widget::slider::HandleShape;
@@ -694,7 +694,8 @@ where
         if state.dragging {
             let bounds = column_layout.children().nth(1).unwrap().bounds();
             match event {
-                Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorEntered) => {
+                Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorEntered)
+                | Event::Touch(touch::Event::FingerMoved { .. }) => {
                     if let Some(mut clamped) = cursor.position() {
                         clamped.x = clamped.x.clamp(bounds.x, bounds.x + bounds.width);
                         clamped.y = clamped.y.clamp(bounds.y, bounds.y + bounds.height);
@@ -710,6 +711,9 @@ where
                 }
                 Event::Mouse(
                     mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
+                )
+                | Event::Touch(
+                    touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. },
                 ) => {
                     shell.publish((self.on_update)(ColorPickerUpdate::ActionFinished));
                     state.dragging = false;
@@ -736,7 +740,9 @@ where
             return;
         }
 
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        | Event::Touch(touch::Event::FingerPressed { .. }) = event
+        {
             let bounds = column_layout.children().nth(1).unwrap().bounds();
             if let Some(point) = cursor.position_over(bounds) {
                 let relative_pos = point - bounds.position();

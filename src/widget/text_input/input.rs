@@ -982,6 +982,41 @@ where
             }
         }
 
+        // A finger that is put down may be about to scroll. Only a tap moves the focus,
+        // the cursor and with them the on-screen keyboard.
+        if let Event::Touch(touch) = event {
+            let state = tree.state.downcast_mut::<State>();
+            let is_over = cursor_position.is_over(layout.bounds());
+
+            let is_tap = match state.touch.follow(touch, is_over) {
+                touch::Tap::Pressed => {
+                    shell.capture_event();
+                    false
+                }
+                touch::Tap::Tapped => true,
+                touch::Tap::None => state.is_tap_outside(touch, is_over),
+            };
+
+            if is_tap {
+                for event in [
+                    mouse::Event::ButtonPressed(mouse::Button::Left),
+                    mouse::Event::ButtonReleased(mouse::Button::Left),
+                ] {
+                    self.update(
+                        tree,
+                        &Event::Mouse(event),
+                        layout,
+                        cursor_position,
+                        renderer,
+                        clipboard,
+                        shell,
+                        viewport,
+                    );
+                }
+            }
+            return;
+        }
+
         // Unfocus on any click outside widget bounds.
         if matches!(
             event,
@@ -1381,7 +1416,14 @@ pub fn layout<Message>(
 
     let text_size = size.unwrap_or_else(|| renderer.default_size().0);
     let mut text_input_height = line_height.to_absolute(text_size.into()).0;
-    let padding = padding.fit(Size::ZERO, limits.max());
+    let mut padding = padding.fit(Size::ZERO, limits.max());
+
+    if crate::config::tablet_mode() {
+        let height = text_input_height + padding.y();
+        let grow = ((crate::config::TOUCH_TARGET - height) / 2.0).max(0.0);
+        padding.top += grow;
+        padding.bottom += grow;
+    }
 
     let helper_pos = if leading_icon.is_some() || trailing_icon.is_some() {
         let children = &mut tree.children;
@@ -1617,6 +1659,11 @@ pub fn update<'a, Message: Clone + 'static>(
             if let Some(pos) = cursor.position_over(layout.bounds()) {
                 if !state.is_focused() {
                     state.focus();
+                }
+                // A finger that rests on a word selects it, and the menu can copy it.
+                if state.touch.is_pressed() && state.cursor.selection(value).is_none() {
+                    update_cache(state, value);
+                    state.select_word_at(value, text_layout.bounds(), pos.x, is_secure);
                 }
                 state.context_menu_position = Some(pos);
                 state.clipboard_has_text = iced_core::widget::text::clipboard_has_text(clipboard);
@@ -3082,6 +3129,8 @@ pub struct State {
     dnd_offer: DndOfferState,
     is_pasting: Option<Value>,
     last_click: Option<mouse::Click>,
+    touch: touch::Press,
+    touch_outside: Option<(touch::Finger, Point)>,
     cursor: Cursor,
     preedit: Option<Preedit>,
     keyboard_modifiers: keyboard::Modifiers,
@@ -3111,6 +3160,49 @@ struct Focus {
 }
 
 impl State {
+    /// Follows a finger beside a focused input, and tells whether it was a tap.
+    fn is_tap_outside(&mut self, event: &touch::Event, is_over: bool) -> bool {
+        match event {
+            touch::Event::FingerPressed { id, position } => {
+                self.touch_outside =
+                    (!is_over && self.is_focused.is_some()).then_some((*id, *position));
+                false
+            }
+            touch::Event::FingerLifted { id, position } => self
+                .touch_outside
+                .take_if(|(finger, _)| finger == id)
+                .is_some_and(|(_, start)| start.distance(*position) < 10.0),
+            touch::Event::FingerLost { .. } => {
+                self.touch_outside = None;
+                false
+            }
+            touch::Event::FingerMoved { .. } => false,
+        }
+    }
+
+    /// Selects the word below this position of the widget.
+    fn select_word_at(&mut self, value: &Value, bounds: Rectangle, x: f32, is_secure: bool) {
+        if is_secure {
+            self.cursor.select_all(value);
+            return;
+        }
+        let target = x
+            - bounds.x
+            - alignment_offset(
+                bounds.width,
+                self.value.raw().min_width(),
+                effective_alignment(self.value.raw()),
+            );
+        let (position, affinity) = find_cursor_position(bounds, value, self, target)
+            .unwrap_or((0, text::Affinity::Before));
+
+        self.cursor.set_affinity(affinity);
+        self.cursor.select_range(
+            value.previous_start_of_word(position),
+            value.next_end_of_word(position),
+        );
+    }
+
     /// Creates a new [`State`], representing an unfocused [`TextInput`].
     pub fn new(
         is_secure: bool,
@@ -3177,6 +3269,8 @@ impl State {
             dnd_offer: DndOfferState::default(),
             is_pasting: None,
             last_click: None,
+            touch: touch::Press::default(),
+            touch_outside: None,
             cursor: Cursor::default(),
             preedit: None,
             keyboard_modifiers: keyboard::Modifiers::default(),
