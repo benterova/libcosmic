@@ -599,6 +599,57 @@ where
             .copied()
     }
 
+    /// Lets a finger drag a collapsed bar along, one tab at a time.
+    ///
+    /// Returns `true` if the event belongs to such a drag, and is not a tap.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    fn drag_bar(&self, state: &mut LocalState, event: &touch::Event, bounds: Rectangle) -> bool {
+        match event {
+            touch::Event::FingerPressed { id, position } => {
+                state.bar_drag = (state.collapsed && !Self::VERTICAL && bounds.contains(*position))
+                    .then_some(BarDrag {
+                        finger: *id,
+                        origin: position.x,
+                        offset: state.buttons_offset,
+                        moved: false,
+                    });
+                false
+            }
+            touch::Event::FingerMoved { id, position } => {
+                let Some(mut drag) = state.bar_drag.filter(|drag| drag.finger == *id) else {
+                    return false;
+                };
+                let travel = position.x - drag.origin;
+                drag.moved |= travel.abs() > TOUCH_SLOP;
+                state.bar_drag = Some(drag);
+                if !drag.moved {
+                    return false;
+                }
+
+                let arrows = 2.0 * f32::from(self.button_height);
+                let tab_width =
+                    ((bounds.width - arrows) / state.buttons_visible.max(1) as f32).max(1.0);
+                let last_offset = self.model.order.len().saturating_sub(state.buttons_visible);
+                state.buttons_offset = dragged_offset(drag.offset, travel, tab_width, last_offset);
+                state.pressed_item = None;
+                state.hovered = Item::None;
+                true
+            }
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                let was_dragged = state
+                    .bar_drag
+                    .take_if(|drag| drag.finger == *id)
+                    .is_some_and(|drag| drag.moved);
+
+                if was_dragged || matches!(event, touch::Event::FingerLost { .. }) {
+                    state.fingers_pressed.remove(id);
+                    state.pressed_item = None;
+                }
+                was_dragged
+            }
+        }
+    }
+
     #[allow(clippy::unused_self)]
     fn prev_tab_sensitive(&self, state: &LocalState) -> bool {
         state.buttons_offset > 0
@@ -1177,6 +1228,7 @@ where
             fingers_pressed: Default::default(),
             pressed_item: None,
             tab_drag_candidate: None,
+            bar_drag: None,
             dragging_tab: None,
             drop_hint: None,
             offer_mimes: Vec::new(),
@@ -1519,6 +1571,17 @@ where
                 }
                 _ => {}
             }
+        }
+
+        if let Event::Touch(event) = event
+            && self.drag_bar(state, event, my_bounds)
+        {
+            for key in self.model.order.iter().copied() {
+                self.update_entity_paragraph(state, key);
+            }
+            shell.capture_event();
+            shell.request_redraw();
+            return;
         }
 
         if cursor_position.is_over(my_bounds) {
@@ -2719,6 +2782,29 @@ impl iced::clipboard::mime::AsMimeTypes for SimpleDragData {
     }
 }
 
+/// How far a finger may wander before it drags the bar instead of tapping a tab.
+const TOUCH_SLOP: f32 = 8.0;
+
+/// A finger on a bar with more tabs than fit.
+#[derive(Clone, Copy)]
+struct BarDrag {
+    finger: Finger,
+    origin: f32,
+    offset: usize,
+    moved: bool,
+}
+
+/// The first visible tab after a finger moved the bar by `travel` pixels.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss
+)]
+fn dragged_offset(start: usize, travel: f32, tab_width: f32, last: usize) -> usize {
+    let steps = (-travel / tab_width).round() as isize;
+    start.saturating_add_signed(steps).min(last)
+}
+
 #[derive(Clone, Copy)]
 struct TabDragCandidate {
     entity: Entity,
@@ -2776,6 +2862,8 @@ pub struct LocalState {
     pressed_item: Option<Item>,
     /// Pending tab drag candidate data
     tab_drag_candidate: Option<TabDragCandidate>,
+    /// A finger that may drag the bar
+    bar_drag: Option<BarDrag>,
     /// Currently dragging tab entity
     dragging_tab: Option<Entity>,
     /// Current drop hint for drag-and-drop indicator
@@ -2811,6 +2899,14 @@ mod tests {
     use iced::Size;
     use slotmap::SecondaryMap;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_dragged_bar_follows_the_finger_and_stops_at_its_ends() {
+        assert_eq!(dragged_offset(2, -100.0, 100.0, 5), 3);
+        assert_eq!(dragged_offset(2, 40.0, 100.0, 5), 2);
+        assert_eq!(dragged_offset(2, 900.0, 100.0, 5), 0);
+        assert_eq!(dragged_offset(2, -900.0, 100.0, 5), 5);
+    }
 
     #[derive(Clone, Debug)]
     enum TestMessage {}
@@ -2906,6 +3002,7 @@ mod tests {
             fingers_pressed: HashSet::new(),
             pressed_item: None,
             tab_drag_candidate: None,
+            bar_drag: None,
             dragging_tab: Some(dragging),
             drop_hint: None,
             offer_mimes: Vec::new(),

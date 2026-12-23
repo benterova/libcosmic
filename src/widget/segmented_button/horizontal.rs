@@ -129,7 +129,8 @@ where
             if state.known_length > num {
                 state.buttons_offset -= state.buttons_offset.min(state.known_length - num);
             } else {
-                reduce_button_offset = true;
+                // Show a tab that was added, but start with the first ones.
+                reduce_button_offset = state.known_length != 0;
             }
 
             state.known_length = num;
