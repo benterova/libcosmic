@@ -240,9 +240,11 @@ impl Core {
 
     #[allow(clippy::cast_precision_loss)]
     /// Call this whenever the scaling factor or window width has changed.
-    fn is_condensed_update(&mut self) {
+    pub(crate) fn is_condensed_update(&mut self) {
         // Nav bar (280px) + padding (8px) + content (360px)
-        let mut breakpoint = 280.0 + 8.0 + 360.0;
+        // On a tablet that is held upright, the content needs the whole width for large rows
+        let content = crate::config::touch_size(360.0, 560.0);
+        let mut breakpoint = 280.0 + 8.0 + content;
         //TODO: the app may return None from the context_drawer function even if show_context is true
         if self.window.show_context && !self.window.context_is_overlay {
             // Context drawer min width (344px) + padding (8px)

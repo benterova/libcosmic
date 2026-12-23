@@ -1374,6 +1374,7 @@ impl<T: Application> Cosmic<T> {
 
             Action::TabletMode(enabled) => {
                 crate::config::set_tablet_mode(enabled);
+                self.app.core_mut().is_condensed_update();
             }
 
             Action::Focus(f) => {
