@@ -1653,6 +1653,18 @@ where
 
                         let close_button_bounds =
                             close_bounds(bounds, f32::from(self.close_icon.size));
+                        // A finger hits the whole end of the button, if the icon is visible.
+                        let close_button_bounds =
+                            if matches!(event, Event::Touch(_)) && !self.show_close_icon_on_hover {
+                                let width = iced_core::touch::Press::TARGET.min(bounds.width / 3.0);
+                                Rectangle {
+                                    x: bounds.x + bounds.width - width,
+                                    width,
+                                    ..bounds
+                                }
+                            } else {
+                                close_button_bounds
+                            };
                         let over_close_button = self.model.items[key].closable
                             && cursor_position.is_over(close_button_bounds);
 
