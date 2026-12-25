@@ -12,7 +12,10 @@ pub struct Executor(tokio::runtime::Runtime);
 impl iced::Executor for Executor {
     fn new() -> Result<Self, iced::futures::io::Error> {
         Ok(Self(
+            // Not one worker for each core: tasks mostly wait, and blocking work has
+            // its own threads.
             tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
                 .enable_all()
                 .build()?,
         ))
