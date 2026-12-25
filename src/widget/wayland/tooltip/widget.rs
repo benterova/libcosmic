@@ -8,7 +8,7 @@
 
 use std::any::Any;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::Task;
 use iced_runtime::core::widget::Id;
@@ -408,9 +408,20 @@ impl<'a, Message: Clone + 'static, TopLevelMessage: Clone + 'static>
 #[allow(clippy::struct_field_names)]
 pub struct State {
     is_hovered: Arc<Mutex<bool>>,
+    last_touch: Option<Instant>,
 }
 
 impl State {
+    /// A tap that no widget answers is followed by the events of a mouse.
+    const CLICK_TIMEOUT: Duration = Duration::from_secs(1);
+
+    /// Whether a movement of the cursor at this time stands for a tap. A finger does not
+    /// hover, and nothing would close the [`Tooltip`] again.
+    fn is_tap(&self, now: Instant) -> bool {
+        self.last_touch
+            .is_some_and(|touch| now.duration_since(touch) <= Self::CLICK_TIMEOUT)
+    }
+
     /// Returns whether the [`Tooltip`] is currently hovered or not.
     pub fn is_hovered(self) -> bool {
         let guard = self.is_hovered.lock().unwrap();
@@ -443,9 +454,13 @@ pub fn update<'a, Message: Clone + 'static, TopLevelMessage: Clone + 'static>(
     on_surface_action: &dyn Fn(crate::surface::Action<TopLevelMessage>) -> Message,
     state: impl FnOnce() -> &'a mut State,
 ) {
+    let state = state();
+    if let Event::Touch(_) = event {
+        state.last_touch = Some(Instant::now());
+    }
+
     match event {
         Event::Touch(touch::Event::FingerLifted { .. }) => {
-            let state = state();
             let mut guard = state.is_hovered.lock().unwrap();
             if *guard {
                 *guard = false;
@@ -457,7 +472,6 @@ pub fn update<'a, Message: Clone + 'static, TopLevelMessage: Clone + 'static>(
         }
 
         Event::Touch(touch::Event::FingerLost { .. }) | Event::Mouse(mouse::Event::CursorLeft) => {
-            let state = state();
             let mut guard = state.is_hovered.lock().unwrap();
 
             if *guard {
@@ -468,7 +482,6 @@ pub fn update<'a, Message: Clone + 'static, TopLevelMessage: Clone + 'static>(
         }
 
         Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-            let state = state();
             let bounds = layout.bounds();
             let is_hovered = state.is_hovered.clone();
             let mut guard = state.is_hovered.lock().unwrap();
@@ -479,7 +492,7 @@ pub fn update<'a, Message: Clone + 'static, TopLevelMessage: Clone + 'static>(
                     shell.publish(on_leave.clone());
                 }
             } else {
-                *guard = cursor.is_over(bounds);
+                *guard = cursor.is_over(bounds) && !state.is_tap(Instant::now());
                 if *guard && let Some(settings) = settings {
                     if let Some(delay) = delay {
                         let s = settings.clone();
@@ -699,4 +712,20 @@ pub fn layout<Renderer>(
     content = content.move_to(Point::new(padding.left, padding.top));
 
     layout::Node::with_children(size, vec![content])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tap_does_not_hover() {
+        let now = Instant::now();
+        let mut state = State::default();
+        assert!(!state.is_tap(now));
+
+        state.last_touch = Some(now);
+        assert!(state.is_tap(now + Duration::from_millis(20)));
+        assert!(!state.is_tap(now + Duration::from_secs(2)));
+    }
 }
