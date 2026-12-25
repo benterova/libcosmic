@@ -1072,7 +1072,6 @@ where
             layout,
             self.manage_value,
             self.drag_threshold,
-            self.always_active,
         );
 
         // On Wayland: if right-click just set context_menu_position, create a popup instead.
@@ -1607,7 +1606,6 @@ pub fn update<'a, Message: Clone + 'static>(
     layout: Layout<'_>,
     manage_value: bool,
     drag_threshold: f32,
-    always_active: bool,
 ) {
     let update_cache = |state, value| {
         replace_paragraph(
@@ -2400,8 +2398,6 @@ pub fn update<'a, Message: Clone + 'static>(
                 }
 
                 shell.request_input_method(&input_method(state, text_layout, unsecured_value));
-            } else if always_active {
-                shell.request_redraw();
             }
         }
         #[cfg(wayland_platform)]
