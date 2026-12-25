@@ -602,9 +602,24 @@ pub fn style() -> iced::theme::Style {
 pub fn menu_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> crate::widget::Button<'a, Message> {
+    let padding = menu_control_padding();
+    let mut content = content.into();
+    if crate::config::tablet_mode() {
+        // Rows with more than one line keep their height
+        content = crate::widget::row::with_capacity(2)
+            .push(
+                crate::widget::space::vertical()
+                    .width(0.0)
+                    .height(menu_row_height(&padding)),
+            )
+            .push(crate::widget::container(content).width(Length::Fill))
+            .align_y(Alignment::Center)
+            .into();
+    }
+
     crate::widget::button::custom(content)
         .class(Button::AppletMenu)
-        .padding(menu_control_padding())
+        .padding(padding)
         .width(Length::Fill)
 }
 
@@ -616,8 +631,24 @@ pub fn padded_control<'a, Message>(
         .width(Length::Fill)
 }
 
+/// The height a finger needs for the content of a row with this padding.
+fn menu_row_height(padding: &Padding) -> f32 {
+    (crate::config::TOUCH_TARGET - padding.top - padding.bottom).max(0.0)
+}
+
 pub fn menu_control_padding() -> Padding {
     let guard = THEME.lock().unwrap();
     let cosmic = guard.cosmic();
     [cosmic.space_xxs(), cosmic.space_m()].into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_menu_row_is_large_enough_for_a_finger() {
+        assert_eq!(menu_row_height(&[8, 24].into()), 28.0);
+        assert_eq!(menu_row_height(&[30, 24].into()), 0.0);
+    }
 }
