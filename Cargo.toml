@@ -13,7 +13,6 @@ default = [
     "tokio",
     "a11y",
     "dbus-config",
-    "x11",
     "wayland",
     "multi-window",
 ]
@@ -116,7 +115,7 @@ xdg-portal = [
 qr_code = ["iced/qr_code"]
 markdown = ["iced/markdown"]
 highlighter = ["iced/highlighter"]
-x11 = ["iced/x11", "iced_winit/x11"]
+x11 = ["iced/x11", "iced_tiny_skia/x11", "iced_winit/x11"]
 
 [dependencies]
 apply = "0.3.0"
@@ -223,9 +222,12 @@ optional = true
 
 [dependencies.iced_tiny_skia]
 path = "./iced/tiny_skia"
+default-features = false
 
 [dependencies.iced_winit]
 path = "./iced/winit"
+default-features = false
+features = ["wayland-dlopen"]
 optional = true
 
 [dependencies.iced_wgpu]
