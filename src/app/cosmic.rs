@@ -107,6 +107,8 @@ pub struct Cosmic<App: Application> {
     >,
     pub opened_surfaces: HashMap<window::Id, u32>,
     blur_enabled: bool,
+    #[cfg(all(target_env = "gnu", not(target_os = "windows")))]
+    trimmer: crate::malloc::Trimmer,
 }
 
 impl<T: Application> Cosmic<T>
@@ -541,7 +543,9 @@ where
         }
 
         #[cfg(all(target_env = "gnu", not(target_os = "windows")))]
-        crate::malloc::trim(0);
+        if let Some(trim) = self.trimmer.activity() {
+            task = Task::batch([task, Task::future(trim).discard()]);
+        }
 
         task
     }
@@ -753,16 +757,11 @@ where
             return self.app.view_window(id).map(crate::Action::App);
         }
 
-        let view = if self.app.core().window.use_template {
+        if self.app.core().window.use_template {
             self.app.view_main()
         } else {
             self.app.view().map(crate::Action::App)
-        };
-
-        #[cfg(all(target_env = "gnu", not(target_os = "windows")))]
-        crate::malloc::trim(0);
-
-        view
+        }
     }
 
     #[cfg(not(feature = "multi-window"))]
@@ -770,12 +769,7 @@ where
         if let Some(id) = self.app.core().main_window_id() {
             crate::widget::text_context_menu::set_current_window_id(id);
         }
-        let view = self.app.view_main();
-
-        #[cfg(all(target_env = "gnu", not(target_os = "windows")))]
-        crate::malloc::trim(0);
-
-        view
+        self.app.view_main()
     }
 }
 
@@ -1553,6 +1547,8 @@ impl<App: Application> Cosmic<App> {
             surface_views: HashMap::new(),
             opened_surfaces: HashMap::new(),
             blur_enabled: false,
+            #[cfg(all(target_env = "gnu", not(target_os = "windows")))]
+            trimmer: crate::malloc::Trimmer::default(),
         }
     }
 
