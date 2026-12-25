@@ -56,15 +56,19 @@ impl Watcher {
     }
 }
 
+/// A value that the program already has, and how to compare it.
+type Loaded<T> = (T, fn(&T, &T) -> bool);
+
 #[derive(Clone)]
-struct Wrapper(
+struct Wrapper<T>(
     TypeId,
     CosmicSettingsDaemonProxy<'static>,
     &'static str,
     bool,
+    Option<Loaded<T>>,
 );
 
-impl std::hash::Hash for Wrapper {
+impl<T> std::hash::Hash for Wrapper<T> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.0.hash(state);
         self.2.hash(state);
@@ -72,19 +76,42 @@ impl std::hash::Hash for Wrapper {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub fn watcher_subscription<T: CosmicConfigEntry + Send + Sync + Default + 'static + Clone>(
     settings_daemon: CosmicSettingsDaemonProxy<'static>,
     config_id: &'static str,
     is_state: bool,
 ) -> iced_futures::Subscription<Update<T>> {
+    watch(settings_daemon, config_id, is_state, None)
+}
+
+/// Like [`watcher_subscription`], but the first update is left out if it would only repeat
+/// the value that is already loaded.
+pub fn watcher_subscription_after<
+    T: CosmicConfigEntry + Send + Sync + Default + 'static + Clone + PartialEq,
+>(
+    settings_daemon: CosmicSettingsDaemonProxy<'static>,
+    config_id: &'static str,
+    is_state: bool,
+    loaded: T,
+) -> iced_futures::Subscription<Update<T>> {
+    watch(settings_daemon, config_id, is_state, Some((loaded, T::eq)))
+}
+
+#[allow(clippy::too_many_lines)]
+fn watch<T: CosmicConfigEntry + Send + Sync + Default + 'static + Clone>(
+    settings_daemon: CosmicSettingsDaemonProxy<'static>,
+    config_id: &'static str,
+    is_state: bool,
+    loaded: Option<Loaded<T>>,
+) -> iced_futures::Subscription<Update<T>> {
     let id = std::any::TypeId::of::<T>();
     Subscription::run_with(
-        Wrapper(id, settings_daemon, config_id, is_state),
-        |Wrapper(_, settings_daemon, config_id, is_state)| {
+        Wrapper(id, settings_daemon, config_id, is_state, loaded),
+        |Wrapper(_, settings_daemon, config_id, is_state, loaded)| {
             let is_state = *is_state;
             let config_id = *config_id;
             let settings_daemon = settings_daemon.clone();
+            let mut loaded = loaded.clone();
             enum Change {
                 Changes(Changed),
                 OwnerChanged(bool),
@@ -198,13 +225,19 @@ pub fn watcher_subscription<T: CosmicConfigEntry + Send + Sync + Default + 'stat
                             }
                         };
 
-                        if let Err(err) = tx
-                            .send(Update {
-                                errors: Vec::new(),
-                                keys: Vec::new(),
-                                config: config.clone(),
-                            })
-                            .await
+                        // Only for the first connection: later the daemon was away for a while
+                        let is_loaded = loaded
+                            .take()
+                            .is_some_and(|(loaded, is_equal)| is_equal(&loaded, &config));
+
+                        if !is_loaded
+                            && let Err(err) = tx
+                                .send(Update {
+                                    errors: Vec::new(),
+                                    keys: Vec::new(),
+                                    config: config.clone(),
+                                })
+                                .await
                         {
                             tracing::error!("Failed to send config: {err}");
                         }

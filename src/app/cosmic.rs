@@ -632,7 +632,10 @@ where
             self.app.subscription().map(crate::Action::App),
             self.app
                 .core()
-                .watch_config::<crate::config::CosmicTk>(crate::config::ID)
+                .watch_loaded_config(
+                    crate::config::ID,
+                    crate::config::COSMIC_TK.read().unwrap().clone(),
+                )
                 .map(|update| {
                     for why in update
                         .errors
@@ -653,8 +656,14 @@ where
             // Errors are left out: the key does not exist where there is no tablet mode.
             self.app
                 .core()
-                .watch_config::<crate::config::TabletMode>(crate::config::COMPOSITOR_ID)
+                .watch_loaded_config(
+                    crate::config::COMPOSITOR_ID,
+                    crate::config::TabletMode {
+                        tablet_mode: crate::config::tablet_mode(),
+                    },
+                )
                 .map(|update| crate::Action::Cosmic(Action::TabletMode(update.config.tablet_mode))),
+            // This one always sends its first update: programs set up their colors with it.
             self.app
                 .core()
                 .watch_config::<cosmic_theme::Theme>(
@@ -688,7 +697,10 @@ where
                 .map(crate::Action::Cosmic),
             self.app
                 .core()
-                .watch_config::<ThemeMode>(cosmic_theme::THEME_MODE_ID)
+                .watch_loaded_config::<ThemeMode>(
+                    cosmic_theme::THEME_MODE_ID,
+                    self.app.core().system_theme_mode(),
+                )
                 .map(|update| {
                     for error in update
                         .errors

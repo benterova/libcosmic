@@ -403,6 +403,28 @@ impl Core {
         )
     }
 
+    /// Like [`Self::watch_config`], for a config that is already loaded: the first update
+    /// is left out if it would only repeat this value.
+    pub(crate) fn watch_loaded_config<
+        T: CosmicConfigEntry + Send + Sync + Default + 'static + Clone + PartialEq,
+    >(
+        &self,
+        config_id: &'static str,
+        loaded: T,
+    ) -> iced::Subscription<cosmic_config::Update<T>> {
+        #[cfg(all(feature = "dbus-config", target_os = "linux"))]
+        if let Some(settings_daemon) = self.settings_daemon.as_ref() {
+            return cosmic_config::dbus::watcher_subscription_after(
+                settings_daemon.clone(),
+                config_id,
+                false,
+                loaded,
+            );
+        }
+        let _ = loaded;
+        self.watch_config(config_id)
+    }
+
     pub fn watch_state<
         T: CosmicConfigEntry + Send + Sync + Default + 'static + Clone + PartialEq,
     >(

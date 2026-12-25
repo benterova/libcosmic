@@ -1,6 +1,6 @@
 use ashpd::desktop::Color;
 use ashpd::desktop::settings::{ColorScheme, Contrast};
-use iced::futures::{self, FutureExt, SinkExt, StreamExt, select};
+use iced::futures::{self, SinkExt, StreamExt};
 use iced_futures::stream;
 use tracing::error;
 
@@ -20,17 +20,7 @@ pub fn desktop_settings() -> iced_futures::Subscription<Desktop> {
                 loop {
                     let Ok(settings) = ashpd::desktop::settings::Settings::new().await else {
                         error!("Failed to create the settings proxy");
-                        #[cfg(feature = "tokio")]
-                        ::tokio::time::sleep(::tokio::time::Duration::from_secs(
-                            2_u64.pow(attempts),
-                        ))
-                        .await;
-                        #[cfg(not(feature = "tokio"))]
-                        {
-                            futures::future::pending::<()>().await;
-                            unreachable!();
-                        }
-                        attempts += 1;
+                        retry_delay(&mut attempts).await;
                         continue;
                     };
 
@@ -40,64 +30,41 @@ pub fn desktop_settings() -> iced_futures::Subscription<Desktop> {
                         }
                         Err(err) => error!("Failed to get the color scheme {err:?}"),
                     };
-                    match settings.contrast().await {
-                        Ok(contrast) => {
-                            let _ = tx.send(Desktop::Contrast(contrast)).await;
-                        }
-                        Err(err) => error!("Failed to get the contrast {err:?}"),
+
+                    // The contrast is not sent: nothing uses it yet, and each message draws
+                    // the window again.
+                    let Ok(mut color_schemes) = settings.receive_color_scheme_changed().await
+                    else {
+                        error!("Failed to receive color scheme changes");
+                        retry_delay(&mut attempts).await;
+                        continue;
                     };
 
-                    let mut color_scheme_stream =
-                        settings.receive_color_scheme_changed().await.ok();
-                    if color_scheme_stream.is_none() {
-                        error!("Failed to receive color scheme changes");
-                    }
-
-                    let mut contrast_stream = settings.receive_contrast_changed().await.ok();
-                    if contrast_stream.is_none() {
-                        error!("Failed to receive contrast changes");
-                    }
-
-                    loop {
-                        if color_scheme_stream.is_none() && contrast_stream.is_none() {
-                            break;
-                        }
-                        let next_color_scheme = async {
-                            if let Some(s) = color_scheme_stream.as_mut() {
-                                return s.next().await;
-                            }
-                            futures::future::pending().await
-                        };
-
-                        let next_contrast = async {
-                            if let Some(s) = contrast_stream.as_mut() {
-                                return s.next().await;
-                            }
-                            futures::future::pending().await
-                        };
-
-                        select! {
-                            s = next_color_scheme.fuse() => {
-                                if let Some(s) = s {
-                                    _ = tx.send(Desktop::ColorScheme(s)).await;
-                                } else {
-                                    color_scheme_stream = None;
-                                }
-                            },
-
-                            c = next_contrast.fuse() => {
-                                if let Some(c) = c {
-                                    _ = tx.send(Desktop::Contrast(c)).await;
-                                } else {
-                                    contrast_stream = None;
-                                }
-                            }
-                        };
+                    while let Some(color_scheme) = color_schemes.next().await {
+                        _ = tx.send(Desktop::ColorScheme(color_scheme)).await;
                         // Reset the attempts counter if we successfully received a change
                         attempts = 0;
                     }
+                    retry_delay(&mut attempts).await;
                 }
             }
         })
     })
+}
+
+async fn retry_delay(attempts: &mut u32) {
+    #[cfg(feature = "tokio")]
+    ::tokio::time::sleep(::tokio::time::Duration::from_secs(
+        2_u64.saturating_pow(*attempts),
+    ))
+    .await;
+    #[cfg(not(feature = "tokio"))]
+    {
+        futures::future::pending::<()>().await;
+        unreachable!();
+    }
+    #[allow(unreachable_code)]
+    {
+        *attempts += 1;
+    }
 }
