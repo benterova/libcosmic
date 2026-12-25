@@ -432,6 +432,17 @@ impl MenuState {
     }
 }
 
+/// What a finger was lifted on inside of a menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LiftedOn {
+    /// The entry that it was put down on
+    Entry,
+    /// The row that it was put down on, which opens a submenu
+    Submenu,
+    /// Another row than the one that it was put down on
+    OtherRow,
+}
+
 #[derive(Clone)]
 pub(crate) struct Menu<'b, Message: std::clone::Clone> {
     pub(crate) tree: MenuBarState,
@@ -588,6 +599,58 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
         });
     }
 
+    /// What a finger was lifted on, or `None` when that is outside of the menus that
+    /// this window shows.
+    fn lifted_on(
+        &self,
+        state: &super::menu_bar::MenuBarStateInner,
+        overlay_cursor: Point,
+    ) -> Option<LiftedOn> {
+        let levels = if self.is_overlay {
+            0..state.menu_states.len()
+        } else {
+            self.depth..(self.depth + 1).min(state.menu_states.len())
+        };
+        // Menus can overlap, the innermost one is on top.
+        let level = levels.rev().find(|level| {
+            state.menu_states[*level]
+                .menu_bounds
+                .children_bounds
+                .contains(overlay_cursor)
+        })?;
+
+        let MenuState {
+            index,
+            scroll_offset,
+            menu_bounds,
+        } = &state.menu_states[level];
+        let Some(index) = *index else {
+            // The finger was not put down on this menu.
+            return Some(LiftedOn::OtherRow);
+        };
+
+        let top =
+            menu_bounds.children_bounds.y + scroll_offset + menu_bounds.child_positions[index];
+        let bottom = top + menu_bounds.child_sizes[index].height;
+        if !(top..bottom).contains(&overlay_cursor.y) {
+            return Some(LiftedOn::OtherRow);
+        }
+
+        let menu = state
+            .active_root
+            .get(..=level)?
+            .iter()
+            .skip(1)
+            .fold(&self.menu_roots[state.active_root[0]], |mt, next| {
+                &mt.children[*next]
+            });
+        Some(if menu.children[index].children.is_empty() {
+            LiftedOn::Entry
+        } else {
+            LiftedOn::Submenu
+        })
+    }
+
     fn update(
         &mut self,
         event: &event::Event,
@@ -600,7 +663,7 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
         use event::Event::{Mouse, Touch};
         use mouse::Button::Left;
         use mouse::Event::{ButtonPressed, ButtonReleased, CursorMoved, WheelScrolled};
-        use touch::Event::{FingerLifted, FingerMoved, FingerPressed};
+        use touch::Event::{FingerLifted, FingerLost, FingerMoved, FingerPressed};
 
         if !self
             .tree
@@ -622,6 +685,10 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
         // A mouse has hovered the entry it presses. A finger has not: find its entry first.
         let mut touched_root = None;
         if matches!(event, Touch(FingerPressed { .. })) && view_cursor.is_over(viewport) {
+            // Finding the entry captures the event, and a button ignores a captured press.
+            // So this has a shell of its own, and the entry still sees the finger.
+            let mut messages = Vec::new();
+            let mut hover_shell = Shell::new(&mut messages);
             touched_root = process_overlay_events(
                 self,
                 renderer,
@@ -630,8 +697,11 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
                 view_cursor,
                 overlay_cursor,
                 self.cross_offset as f32,
-                shell,
+                &mut hover_shell,
             );
+            for message in messages {
+                shell.publish(message);
+            }
             shell.request_redraw();
         }
 
@@ -679,9 +749,17 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
                     data.view_cursor = view_cursor;
                 });
 
+                if matches!(event, Touch(_)) && view_cursor.is_over(viewport) {
+                    shell.capture_event();
+                }
+
                 if touched_root.is_some() {
                     return touched_root;
                 }
+            }
+
+            Touch(FingerLost { .. }) => {
+                self.tree.inner.with_data_mut(|data| data.pressed = false);
             }
 
             Mouse(CursorMoved { position }) | Touch(FingerMoved { position, .. }) => {
@@ -716,8 +794,23 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
                 self.tree.inner.with_data_mut(|state| {
                     state.pressed = false;
 
+                    let lifted_on = if matches!(event, Touch(_)) {
+                        self.lifted_on(state, overlay_cursor)
+                    } else {
+                        None
+                    };
+
+                    if let Some(lifted_on) = lifted_on {
+                        // The entry under the finger decides, not how far the finger moved.
+                        if state.open
+                            && self.close_condition.click_inside
+                            && lifted_on == LiftedOn::Entry
+                        {
+                            self.close_all(state, shell);
+                        }
+                    }
                     // process close condition
-                    if state.open
+                    else if state.open
                         && state
                             .view_cursor
                             .position()
@@ -747,8 +840,9 @@ impl<'b, Message: Clone + 'static> Menu<'b, Message> {
                         }
                     }
 
-                    // close all menus when clicking inside the menu bar
-                    if self.bar_bounds.contains(overlay_cursor) {
+                    // close all menus when clicking inside the menu bar, which is in another
+                    // window than a popup
+                    if self.is_overlay && self.bar_bounds.contains(overlay_cursor) {
                         state.reset();
                     }
                 });
@@ -1403,7 +1497,14 @@ fn process_menu_events<Message: std::clone::Clone>(
             return;
         }
 
-        let Some(hover) = state.menu_states.last_mut() else {
+        // A popup has the cursor of its own window, so it must not answer for the entry of
+        // a submenu, which is in another window.
+        let level = if menu.is_overlay {
+            state.menu_states.len().saturating_sub(1)
+        } else {
+            menu.depth
+        };
+        let Some(hover) = state.menu_states.get_mut(level) else {
             return;
         };
 
@@ -1411,7 +1512,7 @@ fn process_menu_events<Message: std::clone::Clone>(
             return;
         };
 
-        let mt = state.active_root.iter().skip(1).fold(
+        let mt = state.active_root[..=level].iter().skip(1).fold(
             // then use menu states for each open menu
             &mut menu_roots[state.active_root[0]],
             |mt, next_active_root| &mut mt.children[*next_active_root],
@@ -1893,4 +1994,299 @@ fn search_bound(
         index = left;
     }
     index
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widget::RcElementWrapper;
+    use crate::widget::menu::menu_bar::menu_roots_children;
+    use crate::widget::menu::menu_tree::menu_button;
+    use iced_core::renderer::Headless;
+
+    const ROW: f32 = 40.0;
+    const WIDTH: f32 = 150.0;
+    const FINGER: touch::Finger = touch::Finger(1);
+
+    /// A menu bar with one button. Its menu has the entry "0" and two submenus, with the
+    /// entries "10" and "11", and "20" and "21".
+    struct Bar {
+        state: MenuBarState,
+        roots: Vec<MenuTree<u32>>,
+        renderer: crate::Renderer,
+        messages: Vec<u32>,
+        is_overlay: bool,
+    }
+
+    fn entry(message: Option<u32>) -> RcElementWrapper<u32> {
+        RcElementWrapper::new(
+            menu_button(Vec::new())
+                .height(Length::Fixed(ROW))
+                .on_press_maybe(message)
+                .into(),
+        )
+    }
+
+    fn submenu(first: u32) -> MenuTree<u32> {
+        let children = vec![
+            MenuTree::new(entry(Some(first))),
+            MenuTree::new(entry(Some(first + 1))),
+        ];
+        MenuTree::with_children(entry(None), children)
+    }
+
+    impl Bar {
+        /// The menu is open, as after a tap on the button of the bar.
+        fn open(is_overlay: bool) -> Self {
+            let mut root = MenuTree::with_children(
+                entry(None),
+                vec![MenuTree::new(entry(Some(0))), submenu(10), submenu(20)],
+            );
+            root.set_index();
+            let roots = vec![root];
+            let state = MenuBarState::default();
+            state.inner.with_data_mut(|state| {
+                state.tree.children = menu_roots_children(&roots);
+                state.open = true;
+            });
+            let renderer = futures::executor::block_on(<crate::Renderer as Headless>::new(
+                iced::Font::DEFAULT,
+                iced::Pixels(14.0),
+                Some("tiny-skia"),
+            ))
+            .expect("a software renderer");
+            let mut bar = Self {
+                state,
+                roots,
+                renderer,
+                messages: Vec::new(),
+                is_overlay,
+            };
+
+            let mut menu = bar.menu(0);
+            let bar_bounds = menu.bar_bounds;
+            let mut messages = Vec::new();
+            init_root_menu(
+                &mut menu,
+                &bar.renderer,
+                &mut Shell::new(&mut messages),
+                Point::new(20.0, 20.0),
+                Size::new(800.0, 600.0),
+                Vector::ZERO,
+                bar_bounds,
+                0.0,
+            );
+            assert_eq!(bar.levels(), 1);
+            bar.messages.clear();
+            bar
+        }
+
+        fn menu(&self, depth: usize) -> Menu<'static, u32> {
+            let bar_bounds = Rectangle::new(Point::ORIGIN, Size::new(48.0, ROW));
+            Menu {
+                tree: self.state.clone(),
+                menu_roots: Cow::Owned(self.roots.clone()),
+                bounds_expand: 16,
+                menu_overlays_parent: false,
+                close_condition: CloseCondition {
+                    leave: false,
+                    click_outside: true,
+                    click_inside: true,
+                },
+                item_width: ItemWidth::Uniform(WIDTH as u16),
+                item_height: ItemHeight::Dynamic(ROW as u16),
+                bar_bounds,
+                main_offset: 0,
+                cross_offset: 0,
+                root_bounds_list: vec![bar_bounds],
+                path_highlight: None,
+                style: Cow::Owned(crate::theme::menu_bar::MenuBarStyle::Default),
+                position: Point::ORIGIN,
+                is_overlay: self.is_overlay,
+                window_id: window::Id::NONE,
+                depth,
+                on_surface_action: None,
+            }
+        }
+
+        /// Gives an event to the window of a menu level; an overlay has only level 0.
+        fn send(&mut self, depth: usize, event: impl Into<event::Event>, at: Point) {
+            let mut menu = self.menu(depth);
+            let limits = if self.is_overlay {
+                Limits::new(Size::new(800.0, 600.0), Size::new(800.0, 600.0))
+            } else {
+                Limits::NONE.min_width(1.0).min_height(1.0)
+            };
+            let node = menu.layout(&self.renderer, limits);
+            let new_root = menu.update(
+                &event.into(),
+                Layout::new(&node),
+                Cursor::Available(at),
+                &self.renderer,
+                &mut iced_core::clipboard::Null,
+                &mut Shell::new(&mut self.messages),
+            );
+            // This is done where the popups of submenus are created and destroyed.
+            if !self.is_overlay
+                && let Some((new_root, _)) = new_root
+            {
+                self.state.inner.with_data_mut(|state| {
+                    state.active_root.truncate(depth + 1);
+                    state.active_root.push(new_root);
+                });
+            }
+        }
+
+        fn press(&mut self, depth: usize, position: Point) {
+            let event = touch::Event::FingerPressed {
+                id: FINGER,
+                position,
+            };
+            self.send(depth, event::Event::Touch(event), position);
+        }
+
+        fn lift(&mut self, depth: usize, position: Point) {
+            let event = touch::Event::FingerLifted {
+                id: FINGER,
+                position,
+            };
+            self.send(depth, event::Event::Touch(event), position);
+        }
+
+        fn tap(&mut self, depth: usize, position: Point) {
+            self.press(depth, position);
+            self.lift(depth, position);
+        }
+
+        fn click(&mut self, depth: usize, position: Point) {
+            for event in [
+                mouse::Event::CursorMoved { position },
+                mouse::Event::ButtonPressed(mouse::Button::Left),
+                mouse::Event::ButtonReleased(mouse::Button::Left),
+            ] {
+                self.send(depth, event::Event::Mouse(event), position);
+            }
+        }
+
+        fn levels(&self) -> usize {
+            self.state.inner.with_data(|state| {
+                assert_eq!(state.open, !state.menu_states.is_empty());
+                assert_eq!(state.active_root.len(), state.menu_states.len());
+                state.menu_states.len()
+            })
+        }
+
+        /// The submenu that is open.
+        fn submenu(&self) -> Option<usize> {
+            self.state
+                .inner
+                .with_data(|state| state.active_root.get(1).copied())
+        }
+    }
+
+    /// The left end of a row in a popup, which starts at the origin of its window.
+    fn row(index: u16) -> Point {
+        Point::new(20.0, (f32::from(index) + 0.5) * ROW)
+    }
+
+    /// The same in the overlay: the menu is below the bar, a submenu beside its row.
+    fn overlay_row(index: u16) -> Point {
+        row(index) + Vector::new(0.0, ROW)
+    }
+
+    #[test]
+    fn a_tap_opens_a_submenu_and_keeps_it_open() {
+        let mut bar = Bar::open(false);
+        bar.tap(0, row(1));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(1)));
+        bar.tap(0, row(1));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(1)));
+        bar.tap(0, row(2));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(2)));
+        assert!(bar.messages.is_empty());
+    }
+
+    #[test]
+    fn a_tap_runs_an_entry_once_and_closes_the_menu() {
+        let mut bar = Bar::open(false);
+        bar.tap(0, row(0));
+        assert_eq!((bar.levels(), bar.messages), (0, vec![0]));
+
+        let mut bar = Bar::open(false);
+        bar.tap(0, row(2));
+        bar.tap(1, row(1));
+        assert_eq!((bar.levels(), bar.messages), (0, vec![21]));
+    }
+
+    #[test]
+    fn a_tap_in_an_overlay_does_the_same() {
+        let mut bar = Bar::open(true);
+        bar.tap(0, overlay_row(2));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(2)));
+        bar.tap(0, overlay_row(1));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(1)));
+        bar.tap(0, overlay_row(2) + Vector::new(WIDTH, 0.0));
+        assert_eq!((bar.levels(), bar.messages), (0, vec![11]));
+
+        let mut bar = Bar::open(true);
+        bar.tap(0, overlay_row(1));
+        bar.tap(0, Point::new(700.0, 500.0));
+        assert_eq!(bar.levels(), 0);
+        assert!(bar.messages.is_empty());
+    }
+
+    #[test]
+    fn a_finger_that_slides_to_another_row_runs_nothing() {
+        let mut bar = Bar::open(false);
+        bar.press(0, row(0));
+        bar.lift(0, row(1));
+        assert_eq!(bar.levels(), 1);
+        assert!(bar.messages.is_empty());
+
+        // On its row it still counts, however far it slid.
+        bar.press(0, row(0));
+        bar.lift(0, row(0) + Vector::new(90.0, 0.0));
+        assert_eq!((bar.levels(), bar.messages), (0, vec![0]));
+    }
+
+    #[test]
+    fn a_lost_finger_does_not_block_the_next_one() {
+        let mut bar = Bar::open(false);
+        bar.press(0, row(0));
+        let lost = touch::Event::FingerLost {
+            id: FINGER,
+            position: row(0),
+        };
+        bar.send(0, event::Event::Touch(lost), row(0));
+        assert_eq!(bar.levels(), 1);
+        bar.tap(0, row(1));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(1)));
+        assert!(bar.messages.is_empty());
+    }
+
+    #[test]
+    fn a_row_does_not_answer_for_the_submenu_above_it() {
+        let mut bar = Bar::open(false);
+        bar.tap(0, row(1));
+        let moved = |position| event::Event::Mouse(mouse::Event::CursorMoved { position });
+        bar.send(1, moved(row(1)), row(1));
+        bar.tap(0, row(1));
+        assert_eq!(bar.levels(), 2);
+        assert!(bar.messages.is_empty());
+    }
+
+    #[test]
+    fn a_mouse_opens_by_hovering_and_closes_by_clicking() {
+        let mut bar = Bar::open(false);
+        let moved = |position| event::Event::Mouse(mouse::Event::CursorMoved { position });
+        bar.send(0, moved(row(1)), row(1));
+        assert_eq!((bar.levels(), bar.submenu()), (2, Some(1)));
+        bar.click(1, row(0));
+        assert_eq!((bar.levels(), bar.messages), (0, vec![10]));
+
+        let mut bar = Bar::open(false);
+        bar.click(0, row(1));
+        assert_eq!(bar.levels(), 0);
+        assert!(bar.messages.is_empty());
+    }
 }
