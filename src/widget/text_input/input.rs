@@ -2393,12 +2393,11 @@ pub fn update<'a, Message: Clone + 'static>(
             if let Some(focus) = state.is_focused.as_mut().filter(|f| f.focused) {
                 focus.now = *now;
 
-                let millis_until_redraw = CURSOR_BLINK_INTERVAL_MILLIS
-                    - (*now - focus.updated_at).as_millis() % CURSOR_BLINK_INTERVAL_MILLIS;
-                shell.request_redraw_at(window::RedrawRequest::At(
-                    now.checked_add(Duration::from_millis(millis_until_redraw as u64))
-                        .unwrap_or(*now),
-                ));
+                if let Some(blink) = next_cursor_blink(now.duration_since(focus.updated_at)) {
+                    shell.request_redraw_at(window::RedrawRequest::At(
+                        now.checked_add(blink).unwrap_or(*now),
+                    ));
+                }
 
                 shell.request_input_method(&input_method(state, text_layout, unsecured_value));
             } else if always_active {
@@ -2825,8 +2824,7 @@ pub fn draw<'a, Message>(
                     state.scroll_offset,
                 );
                 let is_cursor_visible = handling_dnd_offer
-                    || ((focus.now - focus.updated_at).as_millis() / CURSOR_BLINK_INTERVAL_MILLIS)
-                        .is_multiple_of(2);
+                    || is_cursor_blink_on(focus.now.duration_since(focus.updated_at));
 
                 if is_cursor_visible && !dnd_icon {
                     (
@@ -3551,6 +3549,23 @@ fn replace_paragraph(
 }
 
 const CURSOR_BLINK_INTERVAL_MILLIS: u128 = 500;
+/// The cursor stays on after this time without typing, because each blink draws the window.
+const CURSOR_BLINK_END_MILLIS: u128 = 10_000;
+
+/// Whether the cursor is shown at this time after the last change.
+fn is_cursor_blink_on(elapsed: Duration) -> bool {
+    let elapsed = elapsed.as_millis();
+    elapsed >= CURSOR_BLINK_END_MILLIS || (elapsed / CURSOR_BLINK_INTERVAL_MILLIS).is_multiple_of(2)
+}
+
+/// The time until the cursor blinks again.
+fn next_cursor_blink(elapsed: Duration) -> Option<Duration> {
+    let elapsed = elapsed.as_millis();
+    (elapsed < CURSOR_BLINK_END_MILLIS).then(|| {
+        let blink = CURSOR_BLINK_INTERVAL_MILLIS - elapsed % CURSOR_BLINK_INTERVAL_MILLIS;
+        Duration::from_millis(blink as u64)
+    })
+}
 
 mod platform {
     use iced_core::keyboard;
@@ -3670,5 +3685,24 @@ impl<Message: Clone + 'static> iced_core::widget::text::HasSelectableText
         let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
         let state = tree.state.downcast_mut::<State>();
         Some(state.paste_text(&filtered))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cursor_stops_blinking_and_stays_on() {
+        let ms = Duration::from_millis;
+
+        assert!(is_cursor_blink_on(ms(0)));
+        assert_eq!(next_cursor_blink(ms(100)), Some(ms(400)));
+        assert!(!is_cursor_blink_on(ms(500)));
+
+        assert_eq!(next_cursor_blink(ms(9_600)), Some(ms(400)));
+        assert!(is_cursor_blink_on(ms(10_000)));
+        assert_eq!(next_cursor_blink(ms(10_000)), None);
+        assert!(is_cursor_blink_on(ms(10_700)));
     }
 }
