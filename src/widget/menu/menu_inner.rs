@@ -1245,8 +1245,9 @@ impl<Message: std::clone::Clone + 'static> Widget<Message, crate::Theme, crate::
                 reactive: true,
                 ..Default::default()
             };
-            // disable slide_x if it is set in the default
-            positioner.constraint_adjustment &= !(1 << 0);
+            // Beside its parent if there is room on either side. Otherwise, as in a narrow
+            // window, it slides over the parent and is not cut off.
+            positioner.constraint_adjustment |= 1 << 0;
             let parent = self.window_id;
 
             let t = THEME.lock().unwrap();
