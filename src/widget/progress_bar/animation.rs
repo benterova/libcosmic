@@ -1,8 +1,28 @@
 use crate::anim::smootherstep;
+use iced::Rectangle;
+use iced::advanced::Shell;
 use iced::time::Instant;
 use std::time::Duration;
 
 const LAG: f32 = 0.1;
+
+/// The time between two frames of an indeterminate bar. Each frame draws the window again,
+/// so it does not follow the display. A little less than three refreshes at 90 Hz, or two
+/// at 60 Hz, so that a frame is not one refresh late.
+const FRAME_INTERVAL: Duration = Duration::from_millis(30);
+
+/// Requests the next frame of an indeterminate bar, unless it is scrolled out of view.
+/// Scrolling draws the window again, which continues the animation.
+pub fn request_frame<Message>(
+    shell: &mut Shell<'_, Message>,
+    bounds: Rectangle,
+    viewport: &Rectangle,
+    now: Instant,
+) {
+    if bounds.intersects(viewport) {
+        shell.request_redraw_at(now + FRAME_INTERVAL);
+    }
+}
 
 #[derive(Default)]
 pub struct Progress {
@@ -102,5 +122,27 @@ impl Animation {
         } else {
             (offset + wrap * progress, offset + min + wrap)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::window::RedrawRequest;
+
+    #[test]
+    fn only_a_visible_bar_requests_frames() {
+        let now = Instant::now();
+        let viewport = Rectangle::new([0.0, 100.0].into(), [200.0, 200.0].into());
+        let request = |y: f32| {
+            let mut messages = Vec::<()>::new();
+            let mut shell = Shell::new(&mut messages);
+            let bounds = Rectangle::new([0.0, y].into(), [48.0, 48.0].into());
+            request_frame(&mut shell, bounds, &viewport, now);
+            shell.redraw_request()
+        };
+
+        assert_eq!(request(120.0), RedrawRequest::At(now + FRAME_INTERVAL));
+        assert_eq!(request(0.0), RedrawRequest::Wait);
     }
 }

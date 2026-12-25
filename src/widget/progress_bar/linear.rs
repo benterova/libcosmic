@@ -174,12 +174,12 @@ where
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        _layout: Layout<'_>,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
@@ -194,7 +194,7 @@ where
                     WRAP_LENGTH,
                     *now,
                 );
-                shell.request_redraw();
+                super::animation::request_frame(shell, layout.bounds(), viewport, *now);
             }
         }
     }
