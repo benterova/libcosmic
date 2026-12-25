@@ -15,6 +15,7 @@ default = [
     "dbus-config",
     "wayland",
     "multi-window",
+    "embedded-open-sans",
 ]
 advanced-shaping = ["iced/advanced-shaping"]
 # Accessibility support
@@ -49,6 +50,8 @@ dbus-config = []
 debug = ["iced/debug"]
 # Enables pipewire support in ashpd, if ashpd is enabled
 pipewire = ["ashpd?/pipewire"]
+# Puts the Open Sans fonts into the program, for systems that do not have them installed
+embedded-open-sans = []
 # Enables process spawning helper
 process = ["dep:libc", "dep:rustix"]
 # Use rfd for file dialogs

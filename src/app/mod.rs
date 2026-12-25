@@ -902,10 +902,15 @@ impl<App: Application> ApplicationExt for App {
 }
 
 const EMBEDDED_FONTS: &[&[u8]] = &[
+    #[cfg(feature = "embedded-open-sans")]
     include_bytes!("../../res/open-sans/OpenSans-Light.ttf"),
+    #[cfg(feature = "embedded-open-sans")]
     include_bytes!("../../res/open-sans/OpenSans-Regular.ttf"),
+    #[cfg(feature = "embedded-open-sans")]
     include_bytes!("../../res/open-sans/OpenSans-Semibold.ttf"),
+    #[cfg(feature = "embedded-open-sans")]
     include_bytes!("../../res/open-sans/OpenSans-Bold.ttf"),
+    #[cfg(feature = "embedded-open-sans")]
     include_bytes!("../../res/open-sans/OpenSans-ExtraBold.ttf"),
     include_bytes!("../../res/noto/NotoSansMono-Regular.ttf"),
     include_bytes!("../../res/noto/NotoSansMono-Bold.ttf"),
